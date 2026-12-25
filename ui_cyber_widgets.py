@@ -1,27 +1,33 @@
 # -*- coding: utf-8 -*-
 """
-ui_cyber_widgets.py — Graphics layer of CyberObsidian Core 5.9 ("Architectural Obsidian" style).
-Monochrome graphite surfaces, one restrained indigo accent, event-driven painting (no idle timers).
-Public class names, __init__ signatures, methods and signals are kept for mod_*.py compatibility.
+ui_cyber_widgets.py — Графический слой CyberObsidian Core 6.0 (Architectural Obsidian).
+Сдержанная графитовая палитра, один индиго-акцент, асинхронная телеметрия без фейковых значений.
 """
 
 import os
 import sys
+import shutil
 import subprocess
+from typing import Optional
+
 import psutil
 from PySide6.QtCore import (
-    Qt, QTimer, QRectF, QPoint, QPointF, Signal, QPropertyAnimation, QVariantAnimation, QEasingCurve
+    Qt, QTimer, QThread, QRectF, QPoint, QPointF, QSize, Signal,
+    QPropertyAnimation, QVariantAnimation, QEasingCurve
 )
 from PySide6.QtGui import (
-    QPainter, QColor, QPen, QBrush, QLinearGradient, QFont, QPainterPath, QPixmap, QIcon
+    QPainter, QColor, QPen, QBrush, QLinearGradient, QFont, QPainterPath, QPixmap, QIcon, QPalette
 )
 from PySide6.QtWidgets import (
     QWidget, QHBoxLayout, QLabel, QPushButton, QFrame,
     QLineEdit, QCheckBox, QFileDialog, QMessageBox, QGraphicsOpacityEffect
 )
-from core_engine import is_admin, elevate_to_admin, get_base_dir, OutputDirectoryManager, CREATE_NO_WINDOW
+from core_engine import (
+    APP_VERSION, is_admin, elevate_to_admin, get_base_dir,
+    OutputDirectoryManager, CREATE_NO_WINDOW
+)
 
-# --- Palette (legacy names kept: mod_*.py import them) ---
+# --- Единая палитра (legacy-алиасы сохранены для совместимости импортов) ---
 COLOR_BG_DEEP = "#0A0C10"
 COLOR_PANEL = "#0E1117"
 COLOR_CARD = "#131720"
@@ -37,15 +43,15 @@ COLOR_TEXT_MUTED = "#566074"
 COLOR_EMERALD = "#10B981"
 COLOR_AMBER = "#F59E0B"
 COLOR_CRIMSON = "#EF4444"
-COLOR_CYAN = COLOR_ACCENT        # legacy alias: former neon cyan is now the indigo accent
-COLOR_PURPLE = COLOR_TEXT_DIM    # legacy alias: former neon purple is now neutral secondary
+COLOR_CYAN = COLOR_ACCENT
+COLOR_PURPLE = COLOR_TEXT_DIM
 
 
 def draw_obsidian_crystal(p: QPainter, rect: QRectF):
-    """Faceted obsidian crystal: four graphite/indigo facets, thin outline, soft highlight."""
+    """Граненый обсидиановый кристалл: графитовые и индиго грани без неона."""
     x, y, w, h = rect.x(), rect.y(), rect.width(), rect.height()
 
-    def pt(nx, ny):
+    def pt(nx: float, ny: float) -> QPointF:
         return QPointF(x + nx * w, y + ny * h)
 
     top, ul, ur = pt(0.50, 0.04), pt(0.14, 0.36), pt(0.86, 0.36)
@@ -92,8 +98,37 @@ def draw_obsidian_crystal(p: QPainter, rect: QRectF):
     p.drawLine(pt(0.50, 0.10), pt(0.32, 0.33))
 
 
+def make_window_ctrl_icon(kind: str, color: str = COLOR_TEXT_DIM, size: int = 12) -> QIcon:
+    """Четкие векторные иконки управления окном (min / max / restore / close)."""
+    pix = QPixmap(size * 2, size * 2)
+    pix.setDevicePixelRatio(2.0)
+    pix.fill(Qt.transparent)
+    p = QPainter(pix)
+    p.setRenderHint(QPainter.Antialiasing)
+    pen = QPen(QColor(color), 1.35, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
+    p.setPen(pen)
+    p.setBrush(Qt.NoBrush)
+    s = float(size)
+    if kind == "min":
+        p.drawLine(QPointF(2.0, s * 0.55), QPointF(s - 2.0, s * 0.55))
+    elif kind == "max":
+        p.drawRoundedRect(QRectF(2.0, 2.0, s - 4.0, s - 4.0), 1.5, 1.5)
+    elif kind == "restore":
+        p.drawRoundedRect(QRectF(2.0, 3.8, s - 5.8, s - 5.8), 1.2, 1.2)
+        p.drawPolyline([
+            QPointF(4.2, 3.8), QPointF(4.2, 2.0),
+            QPointF(s - 2.0, 2.0), QPointF(s - 2.0, s - 4.2),
+            QPointF(s - 3.8, s - 4.2),
+        ])
+    elif kind == "close":
+        p.drawLine(QPointF(2.5, 2.5), QPointF(s - 2.5, s - 2.5))
+        p.drawLine(QPointF(s - 2.5, 2.5), QPointF(2.5, s - 2.5))
+    p.end()
+    return QIcon(pix)
+
+
 def create_cyber_app_icon() -> QIcon:
-    """Multi-size app icon (16..256px) painted in memory; also picks up cyber_obsidian.ico if present."""
+    """Мультиразмерная иконка приложения (16..256px) в памяти + cyber_obsidian.ico при наличии."""
     icon = QIcon()
     ico_file = os.path.join(get_base_dir(), "cyber_obsidian.ico")
     if os.path.isfile(ico_file):
@@ -139,11 +174,12 @@ QToolTip {{
 QFrame#CyberCard {{
     background-color: {COLOR_CARD};
     border: 1px solid {COLOR_BORDER};
-    border-radius: 10px;
+    border-radius: 8px;
 }}
 
-QFrame#CyberCard:hover {{
-    background-color: {COLOR_CARD_ALT};
+QFrame#CyberCard[dragActive="true"] {{
+    border: 1px solid {COLOR_ACCENT};
+    background-color: #161B28;
 }}
 
 QFrame#SideBar {{
@@ -154,7 +190,7 @@ QFrame#SideBar {{
 QTabWidget::pane {{
     background-color: {COLOR_CARD};
     border: 1px solid {COLOR_BORDER};
-    border-radius: 10px;
+    border-radius: 8px;
     top: -1px;
     padding: 8px;
 }}
@@ -201,6 +237,16 @@ QLabel#SubLabel {{
     background: transparent;
 }}
 
+QLabel#InfoBanner {{
+    color: {COLOR_TEXT_MAIN};
+    background-color: {COLOR_INPUT};
+    border: 1px solid {COLOR_BORDER};
+    border-radius: 6px;
+    padding: 8px 12px;
+    font-size: 12px;
+    font-weight: 500;
+}}
+
 QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox, QPlainTextEdit, QTextEdit {{
     background-color: {COLOR_INPUT};
     border: 1px solid {COLOR_INPUT_BORDER};
@@ -212,7 +258,7 @@ QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox, QPlainTextEdit, QTextEdit {{
 }}
 
 QLineEdit:hover, QSpinBox:hover, QDoubleSpinBox:hover, QComboBox:hover {{
-    border: 1px solid #2C3342;
+    border: 1px solid #2E3647;
 }}
 
 QLineEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QComboBox:disabled {{
@@ -225,12 +271,6 @@ QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus, QPlainTe
     border: 1px solid {COLOR_ACCENT};
 }}
 
-QComboBox::drop-down {{
-    border: none;
-    width: 24px;
-    background: transparent;
-}}
-
 QComboBox QAbstractItemView {{
     background-color: {COLOR_CARD_ALT};
     color: {COLOR_TEXT_MAIN};
@@ -238,13 +278,14 @@ QComboBox QAbstractItemView {{
     selection-background-color: #232A3A;
     selection-color: {COLOR_TEXT_MAIN};
     outline: 0;
+    padding: 2px;
 }}
 
 QPushButton {{
     background-color: {COLOR_CARD_ALT};
     border: 1px solid {COLOR_INPUT_BORDER};
     border-radius: 6px;
-    padding: 7px 14px;
+    padding: 6px 13px;
     color: {COLOR_TEXT_MAIN};
     font-weight: 500;
 }}
@@ -266,7 +307,6 @@ QPushButton:disabled {{
 
 QPushButton#WindowCtrlBtn, QPushButton#WindowCloseBtn {{
     padding: 0px;
-    font-size: 13px;
     border-radius: 6px;
     background-color: transparent;
     border: none;
@@ -284,14 +324,19 @@ QPushButton#WindowCloseBtn:hover {{
 }}
 
 QPushButton#CyanActionBtn {{
-    background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #4F5BD5, stop:1 #3B44B0);
-    border: 1px solid #6570DA;
+    background-color: {COLOR_ACCENT};
+    border: 1px solid #6B77DE;
     color: #FFFFFF;
     font-weight: 600;
 }}
 
 QPushButton#CyanActionBtn:hover {{
-    background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {COLOR_ACCENT_HOVER}, stop:1 #4650BE);
+    background-color: {COLOR_ACCENT_HOVER};
+    border: 1px solid #7C87EA;
+}}
+
+QPushButton#CyanActionBtn:pressed {{
+    background-color: #4E5AC0;
 }}
 
 QPushButton#PurpleActionBtn {{
@@ -307,21 +352,21 @@ QPushButton#PurpleActionBtn:hover {{
 }}
 
 QPushButton#EmeraldActionBtn {{
-    background-color: #0F1F1B;
-    border: 1px solid #1C4A3C;
-    color: {COLOR_EMERALD};
+    background-color: #112620;
+    border: 1px solid #1E4D3E;
+    color: #34D399;
     font-weight: 600;
 }}
 
 QPushButton#EmeraldActionBtn:hover {{
-    background-color: #12302A;
+    background-color: #15352C;
     border: 1px solid {COLOR_EMERALD};
 }}
 
 QPushButton#DangerBtn {{
-    background-color: #221416;
-    border: 1px solid #4A2226;
-    color: {COLOR_CRIMSON};
+    background-color: #231518;
+    border: 1px solid #4A2328;
+    color: #F87171;
     font-weight: 500;
 }}
 
@@ -334,7 +379,7 @@ QPushButton#DangerBtn:hover {{
 QPushButton#NavTabBtn {{
     text-align: left;
     padding: 9px 12px;
-    border-radius: 7px;
+    border-radius: 6px;
     border: 1px solid transparent;
     background-color: transparent;
     color: {COLOR_TEXT_DIM};
@@ -350,6 +395,7 @@ QPushButton#NavTabBtn:hover {{
 QPushButton#NavTabBtn[active="true"] {{
     background-color: #1A1F2B;
     border: 1px solid {COLOR_BORDER};
+    border-left: 2px solid {COLOR_ACCENT};
     color: {COLOR_TEXT_MAIN};
     font-weight: 600;
 }}
@@ -361,6 +407,10 @@ QTableWidget, QTreeWidget, QListWidget {{
     border-radius: 6px;
     gridline-color: #181D27;
     color: {COLOR_TEXT_MAIN};
+}}
+
+QTableWidget::item, QTreeWidget::item, QListWidget::item {{
+    padding: 3px 6px;
 }}
 
 QTableWidget::item:selected, QTreeWidget::item:selected, QListWidget::item:selected {{
@@ -380,6 +430,7 @@ QHeaderView::section {{
     border-right: 1px solid #181D27;
     padding: 6px 8px;
     font-weight: 600;
+    font-size: 12px;
 }}
 
 QTableCornerButton::section {{
@@ -451,67 +502,18 @@ QScrollBar::add-line, QScrollBar::sub-line {{
 
 
 class HoloCard(QFrame):
-    """Clean card: 10px radius, 1px border, accent edge fades in on hover (OutCubic, 180 ms)."""
+    """Спокойная архитектурная карточка (8px радиус, 1px рамка, без мерцания при наведении)."""
     def __init__(self, accent_hex: str = COLOR_CYAN, parent=None):
         super().__init__(parent)
         self.setObjectName("CyberCard")
-        self.accent_color = QColor(COLOR_ACCENT)
-        self._hover = 0.0
-        self._anim = QVariantAnimation(self)
-        self._anim.setDuration(180)
-        self._anim.setEasingCurve(QEasingCurve.OutCubic)
-        self._anim.valueChanged.connect(self._on_hover_value)
-
-    def _on_hover_value(self, v):
-        self._hover = float(v)
-        self.update()
-
-    def _animate_hover(self, target: float):
-        self._anim.stop()
-        self._anim.setStartValue(self._hover)
-        self._anim.setEndValue(target)
-        self._anim.start()
-
-    def enterEvent(self, event):
-        self._animate_hover(1.0)
-        super().enterEvent(event)
-
-    def leaveEvent(self, event):
-        self._animate_hover(0.0)
-        super().leaveEvent(event)
-
-    def paintEvent(self, event):
-        super().paintEvent(event)
-        if self._hover <= 0.01:
-            return
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
-        rect = QRectF(0.5, 0.5, self.width() - 1, self.height() - 1)
-
-        border = QColor(self.accent_color)
-        border.setAlpha(int(70 * self._hover))
-        painter.setPen(QPen(border, 1))
-        painter.setBrush(Qt.NoBrush)
-        painter.drawRoundedRect(rect, 10, 10)
-
-        w = self.width()
-        grad = QLinearGradient(0, 0, w, 0)
-        edge = QColor(COLOR_ACCENT_HOVER)
-        edge.setAlpha(0)
-        grad.setColorAt(0.0, edge)
-        edge.setAlpha(int(200 * self._hover))
-        grad.setColorAt(0.5, edge)
-        edge.setAlpha(0)
-        grad.setColorAt(1.0, edge)
-        painter.setPen(QPen(QBrush(grad), 1))
-        painter.drawLine(QPointF(12, 0.5), QPointF(w - 12, 0.5))
+        self.accent_color = QColor(accent_hex)
 
 
 class CyberEmblemWidget(QWidget):
-    """Brand mark: faceted obsidian crystal."""
+    """Фирменный знак приложения."""
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setFixedSize(24, 26)
+        self.setFixedSize(22, 24)
 
     def paintEvent(self, event):
         painter = QPainter(self)
@@ -520,10 +522,10 @@ class CyberEmblemWidget(QWidget):
 
 
 class CyberWaveformHUD(QWidget):
-    """Core status chip: state dot + active task count. Repaints only on change."""
+    """Компактный индикатор занятости очереди задач."""
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setFixedSize(124, 26)
+        self.setFixedSize(118, 26)
         self._active_tasks = 0
 
     def set_active_tasks(self, count: int):
@@ -542,22 +544,22 @@ class CyberWaveformHUD(QWidget):
         busy = self._active_tasks > 0
         dot = QColor(COLOR_ACCENT if busy else COLOR_EMERALD)
         halo = QColor(dot)
-        halo.setAlpha(50)
+        halo.setAlpha(45)
         cy = self.height() / 2.0
         painter.setPen(Qt.NoPen)
         painter.setBrush(halo)
-        painter.drawEllipse(QPointF(13, cy), 5.5, 5.5)
+        painter.drawEllipse(QPointF(13, cy), 5.0, 5.0)
         painter.setBrush(dot)
-        painter.drawEllipse(QPointF(13, cy), 3, 3)
+        painter.drawEllipse(QPointF(13, cy), 2.8, 2.8)
 
         painter.setPen(QColor(COLOR_TEXT_DIM))
         painter.setFont(QFont("Segoe UI", 8, QFont.DemiBold))
-        text = f"Core busy · {self._active_tasks}" if busy else "Core idle"
+        text = f"В работе: {self._active_tasks}" if busy else "Ожидание"
         painter.drawText(QRectF(24, 0, self.width() - 28, self.height()), Qt.AlignLeft | Qt.AlignVCenter, text)
 
 
 class CyberGaugeWidget(QWidget):
-    """Ring gauge (CPU / RAM / GPU): thin 2.5px arc, smoothly interpolated value."""
+    """Кольцевой индикатор загрузки (CPU / RAM / GPU)."""
     def __init__(self, label: str, accent_hex: str, parent=None):
         super().__init__(parent)
         self.label = label
@@ -565,10 +567,10 @@ class CyberGaugeWidget(QWidget):
         self.value_pct = 0.0
         self._shown = 0.0
         self._anim = QVariantAnimation(self)
-        self._anim.setDuration(600)
+        self._anim.setDuration(450)
         self._anim.setEasingCurve(QEasingCurve.OutCubic)
         self._anim.valueChanged.connect(self._on_anim_value)
-        self.setFixedSize(84, 28)
+        self.setFixedSize(78, 28)
 
     def _on_anim_value(self, v):
         self._shown = float(v)
@@ -586,7 +588,7 @@ class CyberGaugeWidget(QWidget):
         painter.setRenderHint(QPainter.Antialiasing)
 
         arc_rect = QRectF(4, 4, 20, 20)
-        painter.setPen(QPen(QColor("#1C222D"), 2.5))
+        painter.setPen(QPen(QColor("#1C222D"), 2.4))
         painter.drawArc(arc_rect, 0, 360 * 16)
 
         if self._shown >= 92:
@@ -595,26 +597,51 @@ class CyberGaugeWidget(QWidget):
             col = QColor(COLOR_AMBER)
         else:
             col = self.accent_color
-        pen = QPen(col, 2.5)
+        pen = QPen(col, 2.4)
         pen.setCapStyle(Qt.RoundCap)
         painter.setPen(pen)
         painter.drawArc(arc_rect, 90 * 16, int(-360 * 16 * (self._shown / 100.0)))
 
         painter.setPen(QColor(COLOR_TEXT_MUTED))
         painter.setFont(QFont("Segoe UI", 7, QFont.DemiBold))
-        painter.drawText(QRectF(30, 2, 54, 12), Qt.AlignLeft | Qt.AlignVCenter, self.label)
+        painter.drawText(QRectF(29, 2, 48, 12), Qt.AlignLeft | Qt.AlignVCenter, self.label)
         painter.setPen(QColor(COLOR_TEXT_MAIN))
         painter.setFont(QFont("Segoe UI", 9, QFont.DemiBold))
-        painter.drawText(QRectF(30, 13, 54, 14), Qt.AlignLeft | Qt.AlignVCenter, f"{self._shown:.0f}%")
+        painter.drawText(QRectF(29, 13, 48, 14), Qt.AlignLeft | Qt.AlignVCenter, f"{self._shown:.0f}%")
+
+
+class _GpuTelemetryWorker(QThread):
+    """Асинхронный опрос nvidia-smi, не блокирующий UI-поток."""
+    gpu_value = Signal(float)
+
+    def __init__(self, nvidia_smi_path: str, parent=None):
+        super().__init__(parent)
+        self.nvidia_smi_path = nvidia_smi_path
+
+    def run(self):
+        try:
+            proc = subprocess.run(
+                [self.nvidia_smi_path, "--query-gpu=utilization.gpu", "--format=csv,noheader,nounits"],
+                capture_output=True,
+                text=True,
+                stdin=subprocess.DEVNULL,
+                timeout=1.5,
+                creationflags=CREATE_NO_WINDOW,
+            )
+            if proc.returncode == 0 and proc.stdout.strip():
+                val = float(proc.stdout.strip().splitlines()[0].strip())
+                self.gpu_value.emit(val)
+        except Exception:
+            pass
 
 
 class NeonProgressBar(QWidget):
-    """Slim progress bar with status line. Repaints only on progress change."""
+    """Строка состояния и прогресс выполнения задач."""
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setFixedHeight(24)
         self._progress = 0.0
-        self._status_text = "Система готова к выполнению задач"
+        self._status_text = "Готово к работе"
 
     def set_progress(self, pct: float, status_text: str = ""):
         self._progress = max(0.0, min(100.0, pct))
@@ -636,7 +663,7 @@ class NeonProgressBar(QWidget):
             fill_w = max(6.0, (w - 4) * (self._progress / 100.0))
             done = self._progress >= 99.9
             grad = QLinearGradient(0, 0, fill_w, 0)
-            grad.setColorAt(0.0, QColor("#1E5E4A" if done else "#2B3390"))
+            grad.setColorAt(0.0, QColor("#184E3E" if done else "#2B3390"))
             grad.setColorAt(1.0, QColor(COLOR_EMERALD if done else COLOR_ACCENT))
             painter.setPen(Qt.NoPen)
             painter.setBrush(QBrush(grad))
@@ -645,41 +672,46 @@ class NeonProgressBar(QWidget):
         painter.setFont(QFont("Segoe UI", 8, QFont.DemiBold))
         painter.setPen(QColor(COLOR_TEXT_MAIN))
         text_rect = bg_rect.adjusted(10, 0, -10, 0)
-        painter.drawText(text_rect, Qt.AlignLeft | Qt.AlignVCenter,
-                         painter.fontMetrics().elidedText(self._status_text, Qt.ElideRight, int(text_rect.width()) - 60))
+        painter.drawText(
+            text_rect,
+            Qt.AlignLeft | Qt.AlignVCenter,
+            painter.fontMetrics().elidedText(self._status_text, Qt.ElideRight, max(20, int(text_rect.width()) - 56)),
+        )
         painter.setPen(QColor(COLOR_TEXT_DIM))
         painter.drawText(text_rect, Qt.AlignRight | Qt.AlignVCenter, f"{self._progress:.1f}%")
 
 
 class OutputDirectoryBar(HoloCard):
-    """Output routing bar."""
+    """Панель выбора каталога вывода."""
     def __init__(self, parent=None):
         super().__init__(accent_hex=COLOR_PURPLE, parent=parent)
-        self.setFixedHeight(46)
+        self.setFixedHeight(44)
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(14, 4, 14, 4)
+        lay.setContentsMargins(12, 4, 12, 4)
         lay.setSpacing(10)
 
-        lbl_tag = QLabel("Папка сохранения")
+        lbl_tag = QLabel("Каталог вывода")
         lbl_tag.setStyleSheet(f"color: {COLOR_TEXT_DIM}; font-weight: 600; font-size: 12px;")
         lay.addWidget(lbl_tag)
 
-        self.chk_custom = QCheckBox("Сохранять все результаты в выбранную папку (иначе — рядом с исходным файлом):")
+        self.chk_custom = QCheckBox("Своя папка")
+        self.chk_custom.setToolTip("Если выключено, файлы сохраняются рядом с исходным файлом")
         self.chk_custom.setChecked(OutputDirectoryManager.use_custom_dir)
         self.chk_custom.toggled.connect(self._on_mode_toggled)
         lay.addWidget(self.chk_custom)
 
         self.ed_dir = QLineEdit(OutputDirectoryManager.custom_dir_path)
+        self.ed_dir.setPlaceholderText("Путь для сохранения результатов...")
         self.ed_dir.setEnabled(OutputDirectoryManager.use_custom_dir)
         self.ed_dir.textChanged.connect(self._on_path_changed)
         lay.addWidget(self.ed_dir, 1)
 
-        self.btn_browse = QPushButton("Выбрать папку…")
+        self.btn_browse = QPushButton("Выбрать…")
         self.btn_browse.setCursor(Qt.PointingHandCursor)
         self.btn_browse.clicked.connect(self._browse_dir)
         lay.addWidget(self.btn_browse)
 
-        self.btn_open = QPushButton("Открыть папку")
+        self.btn_open = QPushButton("Открыть")
         self.btn_open.setCursor(Qt.PointingHandCursor)
         self.btn_open.clicked.connect(self._open_current_dir)
         lay.addWidget(self.btn_open)
@@ -692,58 +724,70 @@ class OutputDirectoryBar(HoloCard):
         OutputDirectoryManager.custom_dir_path = text.strip()
 
     def _browse_dir(self):
-        d = QFileDialog.getExistingDirectory(self, "Выберите единую папку для сохранения результатов", self.ed_dir.text())
+        d = QFileDialog.getExistingDirectory(self, "Выбор каталога сохранения", self.ed_dir.text())
         if d:
-            self.ed_dir.setText(d)
+            self.ed_dir.setText(os.path.normpath(d))
             self.chk_custom.setChecked(True)
 
     def _open_current_dir(self):
-        target = OutputDirectoryManager.resolve_output_dir()
-        os.makedirs(target, exist_ok=True)
-        if sys.platform == "win32":
-            os.startfile(target)
+        try:
+            target = OutputDirectoryManager.resolve_output_dir()
+            os.makedirs(target, exist_ok=True)
+            if sys.platform == "win32":
+                os.startfile(target)
+        except OSError as exc:
+            QMessageBox.warning(self, "Каталог вывода", f"Не удалось открыть папку: {exc}")
 
 
 class DropZoneBanner(HoloCard):
-    """Drag-and-drop hub."""
+    """Область перетаскивания файлов и перехвата ссылок из буфера."""
     files_dropped = Signal(list)
     paste_requested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(accent_hex=COLOR_CYAN, parent=parent)
         self.setAcceptDrops(True)
-        self.setFixedHeight(50)
+        self.setFixedHeight(44)
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(16, 4, 16, 4)
+        layout.setContentsMargins(12, 4, 12, 4)
+        layout.setSpacing(10)
 
-        self.lbl_icon = QLabel("Drop zone")
-        self.lbl_icon.setStyleSheet(f"color: {COLOR_TEXT_MAIN}; font-weight: 600; font-size: 13px;")
+        self.lbl_icon = QLabel("Быстрый ввод")
+        self.lbl_icon.setStyleSheet(f"color: {COLOR_TEXT_MAIN}; font-weight: 600; font-size: 12px;")
 
-        self.lbl_hint = QLabel(
-            "Перетащите видео, аудио, PDF, фото, документы или архивы сюда  ·  Ctrl+V — вставка ссылки или файла"
-        )
+        self.lbl_hint = QLabel("Перетащите медиа, PDF, изображения или архивы  ·  Ctrl+V — ссылка или путь")
         self.lbl_hint.setStyleSheet(f"color: {COLOR_TEXT_DIM}; font-size: 12px;")
 
-        self.btn_paste = QPushButton("Вставить из буфера  Ctrl+V")
+        self.btn_paste = QPushButton("Вставить (Ctrl+V)")
         self.btn_paste.setCursor(Qt.PointingHandCursor)
         self.btn_paste.clicked.connect(self.paste_requested.emit)
 
         layout.addWidget(self.lbl_icon)
-        layout.addSpacing(8)
         layout.addWidget(self.lbl_hint, 1)
         layout.addWidget(self.btn_paste)
 
+    def _set_drag_active(self, active: bool):
+        self.setProperty("dragActive", "true" if active else "false")
+        self.style().unpolish(self)
+        self.style().polish(self)
+
     def dragEnterEvent(self, event):
         if event.mimeData().hasUrls() or event.mimeData().hasText():
+            self._set_drag_active(True)
             event.acceptProposedAction()
 
+    def dragLeaveEvent(self, event):
+        self._set_drag_active(False)
+        super().dragLeaveEvent(event)
+
     def dropEvent(self, event):
+        self._set_drag_active(False)
         paths = []
         if event.mimeData().hasUrls():
             for u in event.mimeData().urls():
                 local = u.toLocalFile()
-                paths.append(local if local else u.toString())
+                paths.append(os.path.normpath(local) if local else u.toString())
         elif event.mimeData().hasText():
             paths.append(event.mimeData().text().strip())
         if paths:
@@ -751,14 +795,17 @@ class DropZoneBanner(HoloCard):
 
 
 class FramelessTitleBar(QWidget):
-    """Custom titlebar: brand block, ADMIN/USER mode badge, core status, gauges, window controls."""
+    """Заголовок окна: название, статус прав, индикатор очереди, телеметрия и управление окном."""
     bootstrap_requested = Signal()
 
     def __init__(self, parent_window: QWidget):
         super().__init__(parent_window)
         self.parent_window = parent_window
         self._drag_pos = QPoint()
-        self.setFixedHeight(48)
+        self._nvidia_smi: Optional[str] = shutil.which("nvidia-smi")
+        self._gpu_worker: Optional[_GpuTelemetryWorker] = None
+
+        self.setFixedHeight(46)
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setObjectName("TitleBar")
         self.setStyleSheet(
@@ -777,35 +824,41 @@ class FramelessTitleBar(QWidget):
         self.lbl_logo.setStyleSheet(f"color: {COLOR_TEXT_MAIN}; font-weight: 700; font-size: 14px;")
         layout.addWidget(self.lbl_logo)
 
-        self.lbl_version = QLabel("Core 5.9")
+        self.lbl_version = QLabel(f"v{APP_VERSION}")
+        self.lbl_version.setFixedHeight(22)
+        self.lbl_version.setAlignment(Qt.AlignCenter)
         self.lbl_version.setStyleSheet(
             f"color: {COLOR_TEXT_DIM}; background-color: #1A1F2B; border: 1px solid {COLOR_INPUT_BORDER};"
-            f" border-radius: 5px; padding: 1px 6px; font-size: 11px; font-weight: 600;"
+            f" border-radius: 5px; padding: 0px 7px; font-size: 11px; font-weight: 600;"
         )
-        layout.addWidget(self.lbl_version)
-        layout.addSpacing(6)
+        layout.addWidget(self.lbl_version, 0, Qt.AlignVCenter)
+        layout.addSpacing(4)
 
         admin_active = is_admin()
-        badge_text = "Admin" if admin_active else "User mode · включить Admin"
-        badge_color = COLOR_EMERALD if admin_active else COLOR_AMBER
+        badge_text = "Admin" if admin_active else "Пользователь"
+        badge_color = COLOR_EMERALD if admin_active else COLOR_TEXT_DIM
         self.btn_mode = QPushButton(badge_text)
+        self.btn_mode.setFixedHeight(24)
         self.btn_mode.setCursor(Qt.PointingHandCursor)
         self.btn_mode.setToolTip(
-            "Нажмите, чтобы узнать разницу между режимами или перезапустить программу с правами Администратора."
+            "Права администратора активны"
+            if admin_active
+            else "Перезапустить с правами администратора (учтите: в режиме Admin Windows блокирует Drag-and-Drop из Проводника)"
         )
         self.btn_mode.setStyleSheet(f"""
             QPushButton {{
                 color: {badge_color};
                 background-color: transparent;
                 border: 1px solid {COLOR_INPUT_BORDER};
-                border-radius: 13px;
+                border-radius: 12px;
                 padding: 3px 10px;
                 font-size: 11px;
                 font-weight: 600;
             }}
             QPushButton:hover {{
                 background-color: #1A1F2B;
-                border: 1px solid {badge_color};
+                border: 1px solid {COLOR_ACCENT if not admin_active else COLOR_EMERALD};
+                color: {COLOR_TEXT_MAIN};
             }}
         """)
         self.btn_mode.clicked.connect(self._on_mode_badge_clicked)
@@ -822,22 +875,29 @@ class FramelessTitleBar(QWidget):
         layout.addWidget(self.gauge_cpu)
         layout.addWidget(self.gauge_ram)
         layout.addWidget(self.gauge_gpu)
+        if not self._nvidia_smi:
+            self.gauge_gpu.setVisible(False)
 
-        self.btn_tools = QPushButton("CLI утилиты и портативность")
+        self.btn_tools = QPushButton("CLI утилиты")
         self.btn_tools.setObjectName("PurpleActionBtn")
         self.btn_tools.setCursor(Qt.PointingHandCursor)
         self.btn_tools.clicked.connect(self.bootstrap_requested.emit)
         layout.addWidget(self.btn_tools)
 
-        self.btn_min = QPushButton("—")
-        self.btn_max = QPushButton("▢")
-        self.btn_close = QPushButton("✕")
+        self.btn_min = QPushButton()
+        self.btn_max = QPushButton()
+        self.btn_close = QPushButton()
+        self.btn_min.setIcon(make_window_ctrl_icon("min"))
+        self.btn_max.setIcon(make_window_ctrl_icon("max"))
+        self.btn_close.setIcon(make_window_ctrl_icon("close"))
         for b in (self.btn_min, self.btn_max):
             b.setObjectName("WindowCtrlBtn")
             b.setFixedSize(34, 28)
+            b.setIconSize(QSize(12, 12))
             b.setCursor(Qt.PointingHandCursor)
         self.btn_close.setObjectName("WindowCloseBtn")
         self.btn_close.setFixedSize(34, 28)
+        self.btn_close.setIconSize(QSize(12, 12))
         self.btn_close.setCursor(Qt.PointingHandCursor)
 
         self.btn_min.clicked.connect(self.parent_window.showMinimized)
@@ -850,30 +910,34 @@ class FramelessTitleBar(QWidget):
 
         self._telemetry_timer = QTimer(self)
         self._telemetry_timer.timeout.connect(self._update_telemetry)
-        self._telemetry_timer.start(1500)
+        self._telemetry_timer.start(2000)
         self._gpu_tick = 0
-        self._cached_gpu = 0.0
         self._update_telemetry()
+
+    def sync_maximize_icon(self):
+        self.btn_max.setIcon(
+            make_window_ctrl_icon("restore" if self.parent_window.isMaximized() else "max")
+        )
+
+    def stop_telemetry(self):
+        self._telemetry_timer.stop()
+        if self._gpu_worker and self._gpu_worker.isRunning():
+            self._gpu_worker.wait(1500)
 
     def _on_mode_badge_clicked(self):
         if is_admin():
             QMessageBox.information(
                 self,
-                "Режим Администратора активен",
-                "Вы работаете в режиме [ADMIN MODE: ACTIVE].\n\n"
-                "Что это дает:\n"
-                "• Дочерним процессам рендера (FFmpeg, Real-ESRGAN) автоматически назначается повышенный приоритет Windows (HIGH_PRIORITY_CLASS).\n"
-                "• Пакетный менеджер может устанавливать утилиты без лишних запросов UAC."
+                "Права администратора",
+                "Приложение запущено с правами администратора.\n"
+                "Установка системных утилит выполняется без повторных запросов UAC."
             )
         else:
             ans = QMessageBox.question(
                 self,
-                "Переключение в ADMIN MODE",
-                "Сейчас программа запущена в обычном режиме пользователя [USER MODE].\n\n"
-                "В режиме Администратора [ADMIN MODE]:\n"
-                "1. Процессам рендера видео назначается высокий приоритет CPU (HIGH_PRIORITY_CLASS).\n"
-                "2. Установка системных CLI-утилит проходит быстрее и без ошибок доступа.\n\n"
-                "Перезапустить программу с правами Администратора прямо сейчас?",
+                "Запуск от имени администратора",
+                "Перезапустить приложение с правами администратора?\n\n"
+                "Примечание: в Windows режим администратора ограничивает перетаскивание файлов из обычного Проводника.",
                 QMessageBox.Yes | QMessageBox.No,
             )
             if ans == QMessageBox.Yes:
@@ -884,34 +948,32 @@ class FramelessTitleBar(QWidget):
             self.parent_window.showNormal()
         else:
             self.parent_window.showMaximized()
+        self.sync_maximize_icon()
 
     def _update_telemetry(self):
+        if self.parent_window.isMinimized() or not self.parent_window.isVisible():
+            return
         try:
-            cpu = psutil.cpu_percent(interval=None)
-            ram = psutil.virtual_memory().percent
-            self.gauge_cpu.set_value(cpu)
-            self.gauge_ram.set_value(ram)
+            self.gauge_cpu.set_value(psutil.cpu_percent(interval=None))
+            self.gauge_ram.set_value(psutil.virtual_memory().percent)
 
-            self._gpu_tick = (self._gpu_tick + 1) % 3
-            if self._gpu_tick == 1:
-                try:
-                    proc = subprocess.run(
-                        ["nvidia-smi", "--query-gpu=utilization.gpu", "--format=csv,noheader,nounits"],
-                        capture_output=True,
-                        text=True,
-                        timeout=0.4,
-                        creationflags=CREATE_NO_WINDOW,
-                    )
-                    if proc.returncode == 0 and proc.stdout.strip():
-                        self._cached_gpu = float(proc.stdout.strip().splitlines()[0])
-                except Exception:
-                    self._cached_gpu = min(100.0, cpu * 0.6)
-            self.gauge_gpu.set_value(self._cached_gpu)
+            if self._nvidia_smi:
+                self._gpu_tick = (self._gpu_tick + 1) % 3
+                if self._gpu_tick == 1 and (self._gpu_worker is None or not self._gpu_worker.isRunning()):
+                    worker = _GpuTelemetryWorker(self._nvidia_smi, self)
+                    worker.gpu_value.connect(self.gauge_gpu.set_value)
+                    worker.finished.connect(worker.deleteLater)
+                    self._gpu_worker = worker
+                    worker.start()
         except Exception:
             pass
 
     def mousePressEvent(self, event):
         if event.button() == Qt.LeftButton:
+            win_handle = self.parent_window.windowHandle()
+            if win_handle and win_handle.startSystemMove():
+                event.accept()
+                return
             self._drag_pos = event.globalPosition().toPoint() - self.parent_window.frameGeometry().topLeft()
             event.accept()
 
@@ -925,13 +987,30 @@ class FramelessTitleBar(QWidget):
             self._toggle_maximize()
 
 
-def animate_widget_fade_in(widget: QWidget, duration_ms: int = 180):
-    """Fade page in, then drop the opacity effect so tables render without offscreen compositing."""
+def apply_obsidian_palette(app):
+    """Задает темную палитру Fusion для четких нативных стрелок ComboBox/SpinBox и диалогов."""
+    pal = QPalette()
+    pal.setColor(QPalette.Window, QColor(COLOR_BG_DEEP))
+    pal.setColor(QPalette.WindowText, QColor(COLOR_TEXT_MAIN))
+    pal.setColor(QPalette.Base, QColor(COLOR_INPUT))
+    pal.setColor(QPalette.AlternateBase, QColor("#10141B"))
+    pal.setColor(QPalette.Text, QColor(COLOR_TEXT_MAIN))
+    pal.setColor(QPalette.Button, QColor(COLOR_CARD_ALT))
+    pal.setColor(QPalette.ButtonText, QColor(COLOR_TEXT_DIM))
+    pal.setColor(QPalette.Highlight, QColor(COLOR_ACCENT))
+    pal.setColor(QPalette.HighlightedText, QColor("#FFFFFF"))
+    pal.setColor(QPalette.Disabled, QPalette.Text, QColor(COLOR_TEXT_MUTED))
+    pal.setColor(QPalette.Disabled, QPalette.ButtonText, QColor(COLOR_TEXT_MUTED))
+    app.setPalette(pal)
+
+
+def animate_widget_fade_in(widget: QWidget, duration_ms: int = 120):
+    """Быстрое проявление вкладки со снятием эффекта сразу после завершения."""
     eff = QGraphicsOpacityEffect(widget)
     widget.setGraphicsEffect(eff)
     anim = QPropertyAnimation(eff, b"opacity", widget)
     anim.setDuration(duration_ms)
-    anim.setStartValue(0.25)
+    anim.setStartValue(0.65)
     anim.setEndValue(1.0)
     anim.setEasingCurve(QEasingCurve.OutCubic)
     anim.finished.connect(lambda: widget.setGraphicsEffect(None) if widget.graphicsEffect() is eff else None)

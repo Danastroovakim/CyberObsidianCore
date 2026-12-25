@@ -1,50 +1,50 @@
 {
   "core_engine.py": {
-    "mtime": 1794610166.9457083,
-    "seen": 1794613139.2353492,
-    "ast_hash": "90a8dd57a4ce8fe9f83fb02efce98942",
+    "mtime": 1798233043.421411,
+    "seen": 1798233660.2657685,
+    "ast_hash": "a22b1d0964ab2eb3ad58106efaddd389",
     "semantic_hash": ""
   },
   "deploy_and_build.py": {
-    "mtime": 1793292153.674989,
-    "seen": 1794238513.6483667,
-    "ast_hash": "f8ae892e77b1dafde957899667c5255e",
-    "semantic_hash": "f8ae892e77b1dafde957899667c5255e"
+    "mtime": 1798233495.045302,
+    "seen": 1798233660.265771,
+    "ast_hash": "912a17991b86f64e26359a582319cc63",
+    "semantic_hash": ""
   },
   "main.py": {
-    "mtime": 1794240991.0219522,
-    "seen": 1794613139.2353594,
-    "ast_hash": "d14ac8a1e9943e95d999e4208bac641b",
+    "mtime": 1798233735.2103684,
+    "seen": 1798233772.3824842,
+    "ast_hash": "64e148aaed3e261c5f115d6a569355aa",
     "semantic_hash": ""
   },
   "mod_ai_lab.py": {
-    "mtime": 1794610196.5381577,
-    "seen": 1794613139.2353616,
-    "ast_hash": "3bbb91cf3a9be1c62c1a505c9ea45a26",
+    "mtime": 1798233478.2754967,
+    "seen": 1798233660.2657745,
+    "ast_hash": "790b964b8058883c1b130a2a4a3bacb3",
     "semantic_hash": ""
   },
   "mod_converter.py": {
-    "mtime": 1794598736.7488084,
-    "seen": 1794613139.235363,
-    "ast_hash": "03af94f61d9a5a0fe17a3e84dc19c40f",
+    "mtime": 1798233409.8248081,
+    "seen": 1798233660.2657762,
+    "ast_hash": "edb1cea4ff2aef2c266bd28dffb05924",
     "semantic_hash": ""
   },
   "mod_downloader.py": {
-    "mtime": 1794598938.0621755,
-    "seen": 1794613139.2353647,
-    "ast_hash": "2a7631dc65b8cbefdc595da7c5397f41",
+    "mtime": 1798233783.1750152,
+    "seen": 1798233811.9024003,
+    "ast_hash": "23c9e8b4ac7a5c0db1da2f23ec6ec2c7",
     "semantic_hash": ""
   },
   "mod_studio.py": {
-    "mtime": 1794598886.1414204,
-    "seen": 1794613139.2353659,
-    "ast_hash": "ac1010e97cd97bfce2c31823896e5c95",
+    "mtime": 1798233735.3487995,
+    "seen": 1798233772.382494,
+    "ast_hash": "6efb66127b6836c5363d836cc0881674",
     "semantic_hash": ""
   },
   "ui_cyber_widgets.py": {
-    "mtime": 1794240991.200488,
-    "seen": 1794613139.2353675,
-    "ast_hash": "1c504d8ca1f1d41ecfdd412ce9982ab4",
+    "mtime": 1798233735.1455112,
+    "seen": 1798233772.3824964,
+    "ast_hash": "cb8b8656c0bf60c83376a75131d2af84",
     "semantic_hash": ""
   },
   ".projectmem/PROJECT_MAP.md": {
@@ -111,6 +111,24 @@
     "mtime": 1794600697.9787366,
     "seen": 1794613139.2353868,
     "ast_hash": "196dbba9893f162ffe49441a941d70ba",
+    "semantic_hash": ""
+  },
+  ".github/hooks/projectmem-context.json": {
+    "mtime": 1794942870.5215344,
+    "seen": 1798233660.2657595,
+    "ast_hash": "e800cc95ccc51080f314e8fbad3e49c8",
+    "semantic_hash": ""
+  },
+  ".github/hooks/tokless-rtk.json": {
+    "mtime": 1794942870.5215344,
+    "seen": 1798233660.265765,
+    "ast_hash": "7e9afa5ec513c9b34e934688493404ac",
+    "semantic_hash": ""
+  },
+  ".github/copilot-instructions.md": {
+    "mtime": 1794942870.5215344,
+    "seen": 1798233660.265782,
+    "ast_hash": "6a4d655a1f9b41d671360dedd486f79f",
     "semantic_hash": ""
   }
 }
